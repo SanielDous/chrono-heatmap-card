@@ -157,7 +157,7 @@ export class ChronoHeatmapCard extends HTMLElement {
     try {
       normalized = normalizeConfig(config);
     } catch (e) {
-      if (e instanceof ConfigError) throw new Error(localize(this._lang, e.key, e.params));
+      if (e instanceof ConfigError) throw new Error(localize(this._lang, e.key, e.params), { cause: e });
       throw e;
     }
     if (this._config && JSON.stringify(normalized) === JSON.stringify(this._config)) return;

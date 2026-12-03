@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { defaultOnStates, normalizeConfig } from '../src/config';
 import type { BaseBucket } from '../src/buckets';
-import { chooseSource, isNumericEntity, loadBuckets, statisticsAlign, statisticsGaps } from '../src/data';
+import {
+  chooseSource,
+  isNumericEntity,
+  loadBuckets,
+  statisticsAlign,
+  statisticsGaps,
+  statisticsUnits,
+} from '../src/data';
 import { buildGrid } from '../src/grid';
 import type { HomeAssistant } from '../src/hass-types';
 
@@ -127,6 +134,17 @@ describe('loadBuckets (statistics source)', () => {
     ]);
   });
 
+  it('requests statistics in the given units and does not reuse results for other units', async () => {
+    const first = await loadBuckets(fakeHass([0, 2, 3]).hass, opts);
+    const { hass, calls } = fakeHass([0, 2, 3]);
+    await loadBuckets(hass, { ...opts, statisticsUnits: { energy: 'kWh' }, previous: first });
+    const stats = calls.find((c) => c.type === 'recorder/statistics_during_period')!;
+    expect(stats.units).toEqual({ energy: 'kWh' });
+    expect(stats.start_time).toBe(new Date(grid.start).toISOString()); // fetched again from the start
+    const plain = await loadBuckets(fakeHass([0]).hass, opts);
+    expect(plain.key).not.toContain('kWh');
+  });
+
   it('reuses the previous result and only fetches what is new', async () => {
     const first = await loadBuckets(fakeHass([0, 2, 3]).hass, opts);
     const { hass, calls } = fakeHass([0, 2, 3, 4]); // hour 4 got compiled meanwhile
@@ -153,5 +171,20 @@ describe('loadBuckets (statistics source)', () => {
     expect(c2.find((c) => c.type === 'recorder/statistics_during_period')!.start_time).toBe(
       new Date(longer.start).toISOString(),
     );
+  });
+});
+
+describe('statisticsUnits', () => {
+  const meta = { statistic_id: 'sensor.e', statistics_unit_of_measurement: 'Wh', unit_class: 'energy' };
+
+  it("converts to the entity's current unit when the display unit was changed", () => {
+    expect(statisticsUnits(meta, 'kWh')).toEqual({ energy: 'kWh' });
+  });
+
+  it('needs no conversion when the units match, HA cannot convert or nothing is known', () => {
+    expect(statisticsUnits(meta, 'Wh')).toBeUndefined();
+    expect(statisticsUnits({ ...meta, unit_class: null }, 'kWh')).toBeUndefined();
+    expect(statisticsUnits(undefined, 'kWh')).toBeUndefined();
+    expect(statisticsUnits(meta, undefined)).toBeUndefined();
   });
 });

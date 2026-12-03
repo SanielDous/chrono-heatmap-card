@@ -181,13 +181,25 @@ export function formatTick(value: number, agg: Aggregation, lang: string, digits
   return new Intl.NumberFormat(lang, { maximumFractionDigits: digits, signDisplay: 'negative' }).format(v);
 }
 
-export function formatValue(value: number, agg: Aggregation, unit: string | undefined, lang: string): string {
+/** `precision`: the entity's display precision (fixed number of decimals); without it, fewer for larger values. */
+export function formatValue(
+  value: number,
+  agg: Aggregation,
+  unit: string | undefined,
+  lang: string,
+  precision?: number,
+): string {
   if (agg === 'on_ratio') {
     const pct = new Intl.NumberFormat(lang, { maximumFractionDigits: 0 }).format(value * 100);
     return localize(lang, 'ui.on_ratio_value', { value: pct });
   }
   const abs = Math.abs(value);
-  const digits = abs >= 100 ? 0 : abs >= 10 ? 1 : 2;
-  const n = new Intl.NumberFormat(lang, { maximumFractionDigits: digits }).format(value);
+  const fixed = precision !== undefined && Number.isInteger(precision) && precision >= 0 && precision <= 20;
+  const digits = fixed ? precision : abs >= 100 ? 0 : abs >= 10 ? 1 : 2;
+  const n = new Intl.NumberFormat(lang, {
+    minimumFractionDigits: fixed ? digits : 0,
+    maximumFractionDigits: digits,
+    signDisplay: 'negative',
+  }).format(value);
   return unit ? `${n} ${unit}` : n;
 }

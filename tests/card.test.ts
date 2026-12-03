@@ -105,6 +105,23 @@ describe('chrono-heatmap-card', () => {
     expect(newest.label).toMatch(/26/); // NOW is Mon 2026-10-26
   });
 
+  it("uses the entity's display precision for the legend", async () => {
+    const el = document.createElement('chrono-heatmap-card') as ChronoHeatmapCard;
+    el.now = NOW;
+    el.setConfig({
+      type: 'custom:chrono-heatmap-card',
+      entity: 'sensor.outdoor_temperature',
+      rows: 1,
+    } as never);
+    document.body.append(el);
+    const hass = createMockHass({ now: NOW, language: 'en', dark: false });
+    el.hass = { ...hass, entities: { 'sensor.outdoor_temperature': { display_precision: 1 } } };
+    await settle(el);
+    const ends = [...el.shadowRoot!.querySelectorAll('.legend-label')].map((v) => v.textContent);
+    el.remove();
+    expect(ends).toEqual(['-10.0 °C', '35.0 °C']);
+  });
+
   it('shows legend ticks and non-overlapping values when configured', async () => {
     const legend = async (config: Record<string, unknown>) => {
       const el = makeCard({ entity: 'sensor.outdoor_temperature', rows: 1, ...config });

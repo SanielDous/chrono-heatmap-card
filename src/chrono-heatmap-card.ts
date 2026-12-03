@@ -8,7 +8,15 @@ import {
   type CellSpacing,
   type NormalizedConfig,
 } from './config';
-import { hasStatistics, isNumericEntity, loadBuckets, type LoadResult, type ValueMode } from './data';
+import {
+  getStatisticsMetadata,
+  isNumericEntity,
+  loadBuckets,
+  statisticsUnits,
+  type LoadResult,
+  type StatisticsMetadata,
+  type ValueMode,
+} from './data';
 import { getConfigFormSchema } from './editor';
 import {
   columnLabels,
@@ -76,12 +84,15 @@ export class ChronoHeatmapCard extends HTMLElement {
   private _scale?: ResolvedScale;
   private _agg: Aggregation = 'mean';
   private _unit?: string;
+  /** Display precision from the entity settings. */
+  private _precision?: number;
   private _width = 0;
   private _tooltip?: TooltipState;
   private _lastLoad = 0;
   private _lastEntity?: HassEntity;
   private _loadSeq = 0;
-  private _statsCache = new Map<string, boolean>();
+  /** Statistics metadata per entity; null = the entity has no statistics. */
+  private _statsCache = new Map<string, StatisticsMetadata | null>();
   private _resizeObserver?: ResizeObserver;
   private _timer?: ReturnType<typeof setInterval>;
   private _pending?: ReturnType<typeof setTimeout>;
@@ -301,13 +312,13 @@ export class ChronoHeatmapCard extends HTMLElement {
     const agg: Aggregation = mode === 'binary' ? 'on_ratio' : requested;
 
     try {
-      let statsAvailable = this._statsCache.get(config.entity);
-      if (statsAvailable === undefined && mode === 'numeric') {
+      let stats = this._statsCache.get(config.entity);
+      if (stats === undefined && mode === 'numeric') {
         try {
-          statsAvailable = await hasStatistics(hass, config.entity);
-          this._statsCache.set(config.entity, statsAvailable);
+          stats = (await getStatisticsMetadata(hass, config.entity)) ?? null;
+          this._statsCache.set(config.entity, stats);
         } catch {
-          statsAvailable = false; // not cached: retried on the next load
+          stats = null; // not cached: retried on the next load
         }
       }
       const result = await loadBuckets(hass, {
@@ -315,7 +326,8 @@ export class ChronoHeatmapCard extends HTMLElement {
         grid,
         now,
         mode,
-        statisticsAvailable: statsAvailable ?? false,
+        statisticsAvailable: !!stats,
+        statisticsUnits: statisticsUnits(stats ?? undefined, unit),
         stateClass: entity.attributes.state_class,
         previous: this._lastResult,
       });
@@ -326,6 +338,7 @@ export class ChronoHeatmapCard extends HTMLElement {
       this._grid = grid;
       this._agg = agg;
       this._unit = agg === 'on_ratio' ? undefined : unit;
+      this._precision = hass.entities?.[config.entity]?.display_precision;
       this._scale = resolveScale(config.scale, {
         unit,
         deviceClass: entity.attributes.device_class,
@@ -533,7 +546,10 @@ export class ChronoHeatmapCard extends HTMLElement {
     }
     const lang = this._lang;
     const v = this._values[t.row]?.[t.col] ?? null;
-    const value = v === null ? localize(lang, 'ui.no_data') : formatValue(v, this._agg, this._unit, lang);
+    const value =
+      v === null
+        ? localize(lang, 'ui.no_data')
+        : formatValue(v, this._agg, this._unit, lang, this._precision);
     this._tooltipEl.innerHTML = `<div class="tt-period">${esc(formatPeriod(cell, grid.columnUnit, lang, grid.timeZone, grid.weekStartsOn))}</div><div class="tt-value">${esc(value)}</div>`;
     const b = this._body.getBoundingClientRect();
     const c = rect.getBoundingClientRect();
@@ -549,7 +565,7 @@ export class ChronoHeatmapCard extends HTMLElement {
     const fmt = (v: number) =>
       this._agg === 'on_ratio'
         ? `${new Intl.NumberFormat(lang, { maximumFractionDigits: 0 }).format(v * 100)} %`
-        : formatValue(v, this._agg, this._unit, lang);
+        : formatValue(v, this._agg, this._unit, lang, this._precision);
     const minLabel = fmt(scale.min);
     const maxLabel = fmt(scale.max);
     const bar = `<span class="legend-bar" style="background:${esc(legendGradient(scale))}"></span>`;

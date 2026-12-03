@@ -144,6 +144,8 @@ export interface LoadOptions {
   statisticsAvailable: boolean;
   /** `state_class` of the entity; decides how drops count for `change`. */
   stateClass?: string;
+  /** The entity's current unit; HA returns statistics converted to it, so reused results must have the same. */
+  unit?: string;
   /** Result of the previous load; when compatible, only data after its `covered` time is fetched again. */
   previous?: LoadResult;
 }
@@ -219,7 +221,7 @@ export async function loadBuckets(hass: HomeAssistant, opts: LoadOptions): Promi
   if (source === 'history') return { source, buckets: await history(grid.start, grid.end) };
 
   const period = config.column_unit === '5minute' ? '5minute' : 'hour';
-  const key = [config.entity, period, mode, meterMode].join('|');
+  const key = [config.entity, period, mode, meterMode, opts.unit ?? ''].join('|');
   const reuse =
     previous?.key === key &&
     previous.stable !== undefined &&

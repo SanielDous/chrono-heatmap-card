@@ -104,6 +104,10 @@ Notes:
   hourly statistics are kept forever. `minute` columns and on/off entities always use history.
 - Gaps in the statistics (e.g. HA was down, or the sensor got a `state_class` recently) are filled from history
   while the recorder still has it.
+- Units and decimals follow the entity settings in HA: change the _display unit_ (e.g. Wh → kWh for an energy
+  sensor) and the _display precision_ there. HA converts statistics to the display unit; values outside the
+  statistics (the last hour, gaps) come from history as they were recorded. For sensors HA can't convert (no
+  matching device class), use a template helper.
 - `change` follows HA: for `total_increasing` meters a drop of more than 10 % is a meter reset, smaller drops count
   as negative change; `total` meters (e.g. net import/export) may go down.
 - Automatic color scales by device class (only for mean/min/max/last): `temperature` (°C/°F, -10 to 35 °C, a new

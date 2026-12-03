@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columnLabels, formatPeriod, formatTick, tickDigits, weekNumber } from '../src/format';
+import { columnLabels, formatPeriod, formatTick, formatValue, tickDigits, weekNumber } from '../src/format';
 import { buildGrid } from '../src/grid';
 
 const TZ = 'Europe/Berlin';
@@ -57,5 +57,25 @@ describe('legend tick values', () => {
     expect(formatTick(-0, 'mean', 'en', 1)).toBe('0');
     expect(formatTick(-0.4, 'mean', 'en', 0)).toBe('0');
     expect(formatTick(0.25, 'on_ratio', 'de', 0)).toBe('25');
+  });
+});
+
+describe('formatValue', () => {
+  it('uses fewer decimals for larger values by default', () => {
+    expect(formatValue(1234.567, 'sum', 'Wh', 'en')).toBe('1,235 Wh');
+    expect(formatValue(12.345, 'mean', '°C', 'en')).toBe('12.3 °C');
+    expect(formatValue(1.2345, 'mean', 'kWh', 'en')).toBe('1.23 kWh');
+  });
+
+  it("uses the entity's display precision as a fixed number of decimals", () => {
+    expect(formatValue(1234.567, 'sum', 'kWh', 'en', 1)).toBe('1,234.6 kWh');
+    expect(formatValue(2, 'sum', 'kWh', 'de', 2)).toBe('2,00 kWh');
+    expect(formatValue(12.345, 'mean', '°C', 'en', 0)).toBe('12 °C');
+    expect(formatValue(-0.04, 'mean', '°C', 'en', 1)).toBe('0.0 °C');
+  });
+
+  it('ignores an invalid precision', () => {
+    expect(formatValue(12.345, 'mean', '°C', 'en', -1)).toBe('12.3 °C');
+    expect(formatValue(12.345, 'mean', '°C', 'en', 1.5)).toBe('12.3 °C');
   });
 });

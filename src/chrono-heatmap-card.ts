@@ -80,6 +80,7 @@ export class ChronoHeatmapCard extends HTMLElement {
   private _tooltip?: TooltipState;
   private _lastLoad = 0;
   private _lastEntity?: HassEntity;
+  private _lastPrecision?: number;
   private _loadSeq = 0;
   private _statsCache = new Map<string, boolean>();
   private _resizeObserver?: ResizeObserver;
@@ -197,6 +198,10 @@ export class ChronoHeatmapCard extends HTMLElement {
       // throttled: a change inside the window is loaded when the window ends, never dropped
       this._scheduleLoad(false);
     }
+    // the display precision lives in the entity registry, not in the state: redraw when only it changed
+    const precision = this._precision();
+    if (!first && precision !== this._lastPrecision) this._queueRender();
+    this._lastPrecision = precision;
   }
 
   get hass(): HomeAssistant | undefined {
@@ -316,6 +321,7 @@ export class ChronoHeatmapCard extends HTMLElement {
         now,
         mode,
         statisticsAvailable: statsAvailable ?? false,
+        unit,
         stateClass: entity.attributes.state_class,
         previous: this._lastResult,
       });
@@ -522,6 +528,11 @@ export class ChronoHeatmapCard extends HTMLElement {
     return `<svg class="grid" xmlns="http://www.w3.org/2000/svg" width="${r(L.width)}" height="${r(L.height)}" viewBox="0 0 ${r(L.width)} ${r(L.height)}" role="img"${crisp}>${parts.join('')}</svg>`;
   }
 
+  /** Display precision from the entity settings, read when drawing so that a change shows right away. */
+  private _precision(): number | undefined {
+    return this._config ? this._hass?.entities?.[this._config.entity]?.display_precision : undefined;
+  }
+
   private _renderTooltip(): void {
     const t = this._tooltip;
     const grid = this._grid;
@@ -533,7 +544,10 @@ export class ChronoHeatmapCard extends HTMLElement {
     }
     const lang = this._lang;
     const v = this._values[t.row]?.[t.col] ?? null;
-    const value = v === null ? localize(lang, 'ui.no_data') : formatValue(v, this._agg, this._unit, lang);
+    const value =
+      v === null
+        ? localize(lang, 'ui.no_data')
+        : formatValue(v, this._agg, this._unit, lang, this._precision());
     this._tooltipEl.innerHTML = `<div class="tt-period">${esc(formatPeriod(cell, grid.columnUnit, lang, grid.timeZone, grid.weekStartsOn))}</div><div class="tt-value">${esc(value)}</div>`;
     const b = this._body.getBoundingClientRect();
     const c = rect.getBoundingClientRect();
@@ -549,7 +563,7 @@ export class ChronoHeatmapCard extends HTMLElement {
     const fmt = (v: number) =>
       this._agg === 'on_ratio'
         ? `${new Intl.NumberFormat(lang, { maximumFractionDigits: 0 }).format(v * 100)} %`
-        : formatValue(v, this._agg, this._unit, lang);
+        : formatValue(v, this._agg, this._unit, lang, this._precision());
     const minLabel = fmt(scale.min);
     const maxLabel = fmt(scale.max);
     const bar = `<span class="legend-bar" style="background:${esc(legendGradient(scale))}"></span>`;

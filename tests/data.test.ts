@@ -127,6 +127,18 @@ describe('loadBuckets (statistics source)', () => {
     ]);
   });
 
+  it('fetches everything again when the unit changed (HA converts statistics to the current unit)', async () => {
+    const first = await loadBuckets(fakeHass([0, 2, 3]).hass, { ...opts, unit: 'Wh' });
+    const same = fakeHass([0, 2, 3, 4]);
+    await loadBuckets(same.hass, { ...opts, unit: 'Wh', previous: first });
+    const sameStats = same.calls.find((c) => c.type === 'recorder/statistics_during_period')!;
+    expect(sameStats.start_time).toBe(new Date(grid.start + 4 * HOUR).toISOString()); // reused
+    const other = fakeHass([0, 2, 3, 4]);
+    await loadBuckets(other.hass, { ...opts, unit: 'kWh', previous: first });
+    const otherStats = other.calls.find((c) => c.type === 'recorder/statistics_during_period')!;
+    expect(otherStats.start_time).toBe(new Date(grid.start).toISOString()); // fetched again from the start
+  });
+
   it('reuses the previous result and only fetches what is new', async () => {
     const first = await loadBuckets(fakeHass([0, 2, 3]).hass, opts);
     const { hass, calls } = fakeHass([0, 2, 3, 4]); // hour 4 got compiled meanwhile

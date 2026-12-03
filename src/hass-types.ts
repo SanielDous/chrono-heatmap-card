@@ -25,6 +25,8 @@ export interface HassLocale {
 
 export interface HomeAssistant {
   states: Record<string, HassEntity>;
+  /** Entity registry display entries; `display_precision` is the precision set in the entity settings. */
+  entities?: Record<string, { display_precision?: number } | undefined>;
   language?: string;
   locale: HassLocale;
   config: { time_zone: string; unit_system?: { temperature?: string } };

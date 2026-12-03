@@ -72,40 +72,19 @@ export function statisticsAlign(timeZone: string, from: number, to: number): boo
   return [from, to, (from + to) / 2].every((t) => offsetMinutes(t) % 60 === 0);
 }
 
-export interface StatisticsMetadata {
+interface StatisticsMetadata {
   statistic_id: string;
   has_sum?: boolean;
   has_mean?: boolean;
   mean_type?: number;
-  /** Unit the statistics are stored in (the entity's unit when they were first compiled). */
-  statistics_unit_of_measurement?: string | null;
-  /** Converter class of that unit (`energy`, `temperature`, …), null when HA cannot convert it. */
-  unit_class?: string | null;
 }
 
-/** Metadata of the entity's long-term statistics, undefined when it has none. */
-export async function getStatisticsMetadata(
-  hass: HomeAssistant,
-  entityId: string,
-): Promise<StatisticsMetadata | undefined> {
+export async function hasStatistics(hass: HomeAssistant, entityId: string): Promise<boolean> {
   const meta = await hass.callWS<StatisticsMetadata[]>({
     type: 'recorder/get_statistics_metadata',
     statistic_ids: [entityId],
   });
-  return Array.isArray(meta) ? meta.find((m) => m.statistic_id === entityId) : undefined;
-}
-
-/**
- * The `units` to request statistics in the entity's current unit. HA keeps statistics in the unit they were
- * first compiled in, so after the display unit was changed (Wh → kWh) they come back in the old unit unless
- * asked for the new one.
- */
-export function statisticsUnits(
-  meta: StatisticsMetadata | undefined,
-  unit: string | undefined,
-): Record<string, string> | undefined {
-  if (!meta?.unit_class || !unit || unit === meta.statistics_unit_of_measurement) return undefined;
-  return { [meta.unit_class]: unit };
+  return Array.isArray(meta) && meta.some((m) => m.statistic_id === entityId);
 }
 
 const toMs = (v: number | string): number => (typeof v === 'number' ? v : Date.parse(v));
@@ -116,7 +95,6 @@ export async function fetchStatistics(
   from: number,
   to: number,
   period: '5minute' | 'hour',
-  units?: Record<string, string>,
 ): Promise<StatRow[]> {
   const res = await hass.callWS<
     Record<string, (Omit<StatRow, 'start' | 'end'> & { start: number | string; end: number | string })[]>
@@ -127,7 +105,6 @@ export async function fetchStatistics(
     statistic_ids: [entityId],
     period,
     types: ['mean', 'min', 'max', 'state', 'change'],
-    ...(units ? { units } : {}),
   });
   return (res?.[entityId] ?? []).map((r) => ({ ...r, start: toMs(r.start), end: toMs(r.end) }));
 }
@@ -167,8 +144,8 @@ export interface LoadOptions {
   statisticsAvailable: boolean;
   /** `state_class` of the entity; decides how drops count for `change`. */
   stateClass?: string;
-  /** Unit conversion for statistics, see `statisticsUnits`. */
-  statisticsUnits?: Record<string, string>;
+  /** The entity's current unit; HA returns statistics converted to it, so reused results must have the same. */
+  unit?: string;
   /** Result of the previous load; when compatible, only data after its `covered` time is fetched again. */
   previous?: LoadResult;
 }
@@ -244,7 +221,7 @@ export async function loadBuckets(hass: HomeAssistant, opts: LoadOptions): Promi
   if (source === 'history') return { source, buckets: await history(grid.start, grid.end) };
 
   const period = config.column_unit === '5minute' ? '5minute' : 'hour';
-  const key = [config.entity, period, mode, meterMode, JSON.stringify(opts.statisticsUnits ?? {})].join('|');
+  const key = [config.entity, period, mode, meterMode, opts.unit ?? ''].join('|');
   const reuse =
     previous?.key === key &&
     previous.stable !== undefined &&
@@ -256,9 +233,7 @@ export async function loadBuckets(hass: HomeAssistant, opts: LoadOptions): Promi
   const from = reuse ? previous.covered! : grid.start;
   const kept = reuse ? previous.stable!.filter((b) => b.end > grid.start) : [];
 
-  const stat = bucketsFromStatistics(
-    await fetchStatistics(hass, config.entity, from, grid.end, period, opts.statisticsUnits),
-  );
+  const stat = bucketsFromStatistics(await fetchStatistics(hass, config.entity, from, grid.end, period));
   const covered = stat.length ? stat[stat.length - 1].end : from;
   const gaps = statisticsGaps(stat, from, covered, size).slice(-MAX_GAP_FETCHES);
   const [tail, ...filled] = await Promise.all([

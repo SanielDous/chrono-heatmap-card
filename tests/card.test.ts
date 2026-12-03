@@ -117,9 +117,13 @@ describe('chrono-heatmap-card', () => {
     const hass = createMockHass({ now: NOW, language: 'en', dark: false });
     el.hass = { ...hass, entities: { 'sensor.outdoor_temperature': { display_precision: 1 } } };
     await settle(el);
-    const ends = [...el.shadowRoot!.querySelectorAll('.legend-label')].map((v) => v.textContent);
+    const ends = () => [...el.shadowRoot!.querySelectorAll('.legend-label')].map((v) => v.textContent);
+    expect(ends()).toEqual(['-10.0 °C', '35.0 °C']);
+    // changed in the entity settings: only the registry entry changes, not the state
+    el.hass = { ...hass, entities: { 'sensor.outdoor_temperature': { display_precision: 0 } } };
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ends()).toEqual(['-10 °C', '35 °C']);
     el.remove();
-    expect(ends).toEqual(['-10.0 °C', '35.0 °C']);
   });
 
   it('shows legend ticks and non-overlapping values when configured', async () => {

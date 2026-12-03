@@ -8,15 +8,7 @@ import {
   type CellSpacing,
   type NormalizedConfig,
 } from './config';
-import {
-  getStatisticsMetadata,
-  isNumericEntity,
-  loadBuckets,
-  statisticsUnits,
-  type LoadResult,
-  type StatisticsMetadata,
-  type ValueMode,
-} from './data';
+import { hasStatistics, isNumericEntity, loadBuckets, type LoadResult, type ValueMode } from './data';
 import { getConfigFormSchema } from './editor';
 import {
   columnLabels,
@@ -84,15 +76,13 @@ export class ChronoHeatmapCard extends HTMLElement {
   private _scale?: ResolvedScale;
   private _agg: Aggregation = 'mean';
   private _unit?: string;
-  /** Display precision from the entity settings. */
-  private _precision?: number;
   private _width = 0;
   private _tooltip?: TooltipState;
   private _lastLoad = 0;
   private _lastEntity?: HassEntity;
+  private _lastPrecision?: number;
   private _loadSeq = 0;
-  /** Statistics metadata per entity; null = the entity has no statistics. */
-  private _statsCache = new Map<string, StatisticsMetadata | null>();
+  private _statsCache = new Map<string, boolean>();
   private _resizeObserver?: ResizeObserver;
   private _timer?: ReturnType<typeof setInterval>;
   private _pending?: ReturnType<typeof setTimeout>;
@@ -208,6 +198,10 @@ export class ChronoHeatmapCard extends HTMLElement {
       // throttled: a change inside the window is loaded when the window ends, never dropped
       this._scheduleLoad(false);
     }
+    // the display precision lives in the entity registry, not in the state: redraw when only it changed
+    const precision = this._precision();
+    if (!first && precision !== this._lastPrecision) this._queueRender();
+    this._lastPrecision = precision;
   }
 
   get hass(): HomeAssistant | undefined {
@@ -312,13 +306,13 @@ export class ChronoHeatmapCard extends HTMLElement {
     const agg: Aggregation = mode === 'binary' ? 'on_ratio' : requested;
 
     try {
-      let stats = this._statsCache.get(config.entity);
-      if (stats === undefined && mode === 'numeric') {
+      let statsAvailable = this._statsCache.get(config.entity);
+      if (statsAvailable === undefined && mode === 'numeric') {
         try {
-          stats = (await getStatisticsMetadata(hass, config.entity)) ?? null;
-          this._statsCache.set(config.entity, stats);
+          statsAvailable = await hasStatistics(hass, config.entity);
+          this._statsCache.set(config.entity, statsAvailable);
         } catch {
-          stats = null; // not cached: retried on the next load
+          statsAvailable = false; // not cached: retried on the next load
         }
       }
       const result = await loadBuckets(hass, {
@@ -326,8 +320,8 @@ export class ChronoHeatmapCard extends HTMLElement {
         grid,
         now,
         mode,
-        statisticsAvailable: !!stats,
-        statisticsUnits: statisticsUnits(stats ?? undefined, unit),
+        statisticsAvailable: statsAvailable ?? false,
+        unit,
         stateClass: entity.attributes.state_class,
         previous: this._lastResult,
       });
@@ -338,7 +332,6 @@ export class ChronoHeatmapCard extends HTMLElement {
       this._grid = grid;
       this._agg = agg;
       this._unit = agg === 'on_ratio' ? undefined : unit;
-      this._precision = hass.entities?.[config.entity]?.display_precision;
       this._scale = resolveScale(config.scale, {
         unit,
         deviceClass: entity.attributes.device_class,
@@ -535,6 +528,11 @@ export class ChronoHeatmapCard extends HTMLElement {
     return `<svg class="grid" xmlns="http://www.w3.org/2000/svg" width="${r(L.width)}" height="${r(L.height)}" viewBox="0 0 ${r(L.width)} ${r(L.height)}" role="img"${crisp}>${parts.join('')}</svg>`;
   }
 
+  /** Display precision from the entity settings, read when drawing so that a change shows right away. */
+  private _precision(): number | undefined {
+    return this._config ? this._hass?.entities?.[this._config.entity]?.display_precision : undefined;
+  }
+
   private _renderTooltip(): void {
     const t = this._tooltip;
     const grid = this._grid;
@@ -549,7 +547,7 @@ export class ChronoHeatmapCard extends HTMLElement {
     const value =
       v === null
         ? localize(lang, 'ui.no_data')
-        : formatValue(v, this._agg, this._unit, lang, this._precision);
+        : formatValue(v, this._agg, this._unit, lang, this._precision());
     this._tooltipEl.innerHTML = `<div class="tt-period">${esc(formatPeriod(cell, grid.columnUnit, lang, grid.timeZone, grid.weekStartsOn))}</div><div class="tt-value">${esc(value)}</div>`;
     const b = this._body.getBoundingClientRect();
     const c = rect.getBoundingClientRect();
@@ -565,7 +563,7 @@ export class ChronoHeatmapCard extends HTMLElement {
     const fmt = (v: number) =>
       this._agg === 'on_ratio'
         ? `${new Intl.NumberFormat(lang, { maximumFractionDigits: 0 }).format(v * 100)} %`
-        : formatValue(v, this._agg, this._unit, lang, this._precision);
+        : formatValue(v, this._agg, this._unit, lang, this._precision());
     const minLabel = fmt(scale.min);
     const maxLabel = fmt(scale.max);
     const bar = `<span class="legend-bar" style="background:${esc(legendGradient(scale))}"></span>`;
